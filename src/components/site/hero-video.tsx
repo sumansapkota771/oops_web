@@ -1,22 +1,35 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PlayIcon } from "@/components/ui/icons";
 import { usePrefersReducedMotion } from "@/components/ui/use-media-query";
 import type { ImageData, VideoData } from "@/lib/types";
 import { imageUrl } from "@/lib/media";
+import { isLightConnection, pickVideoSrc, subscribeConnection } from "@/lib/video-source";
 
-/** Muted, looping background video that only plays while visible and never autoplays for reduced-motion users. */
+const subscribeNever = () => () => undefined;
+
+/**
+ * Muted, looping background video that only plays while visible. To save bandwidth the file is not
+ * requested at all (the poster is shown) for reduced-motion users, Data Saver / 2G–3G visitors and
+ * until the page has loaded; they can still press Play. Phones get a smaller file.
+ */
 export function HeroVideo({ video, poster }: { video: VideoData | undefined; poster: ImageData | undefined }) {
   const ref = useRef<HTMLVideoElement>(null);
   const reduceMotion = usePrefersReducedMotion();
+  const light = useSyncExternalStore(subscribeConnection, isLightConnection, () => false);
+  const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
   const [playing, setPlaying] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
-  const autoplay = !reduceMotion && !userPaused;
+  const [forced, setForced] = useState(false); // visitor pressed Play themselves
+  const [src, setSrc] = useState<string>(); // chosen once, then kept so pausing/resuming never re-downloads
+  const autoplay = (!reduceMotion && !light && !userPaused) || forced;
+  // Server render and first paint have no src (poster only); the file is requested only once it is wanted.
+  if (autoplay && mounted && video && !src) setSrc(pickVideoSrc(video));
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !src) return;
     if (!autoplay) {
       el.pause();
       return;
@@ -30,7 +43,7 @@ export function HeroVideo({ video, poster }: { video: VideoData | undefined; pos
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [autoplay]);
+  }, [autoplay, src]);
 
   if (!video) return null;
   const posterUrl = imageUrl(poster ?? video.poster, 1600);
@@ -40,7 +53,7 @@ export function HeroVideo({ video, poster }: { video: VideoData | undefined; pos
       <video
         ref={ref}
         className="absolute inset-0 h-full w-full object-cover"
-        src={video.src}
+        src={src}
         poster={posterUrl}
         muted
         loop
@@ -58,9 +71,11 @@ export function HeroVideo({ video, poster }: { video: VideoData | undefined; pos
           if (!el) return;
           if (el.paused) {
             setUserPaused(false);
-            el.play().catch(() => undefined);
+            setForced(true);
+            el.play().catch(() => undefined); // no-op until the file is chosen; the observer then starts it
           } else {
             setUserPaused(true);
+            setForced(false);
             el.pause();
           }
         }}

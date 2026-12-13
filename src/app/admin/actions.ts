@@ -8,6 +8,8 @@ import type { Doc } from "@/lib/admin/fields";
 import { PAGE_FIELDS, PAGE_SEO_FIELDS, SETTINGS_FIELDS } from "@/lib/admin/page-schemas";
 import { canWrite, listEnquiries, listMedia, mediaFolders, toMediaItem, type MediaItem } from "@/lib/admin/store";
 import { normalize, validate } from "@/lib/admin/validate";
+import { destroyCloudinaryAsset, isCloudinaryUploadConfigured, signedUploadParams } from "@/lib/cloudinary.server";
+import { isCloudinaryConfigured } from "@/lib/env";
 import { serviceClient } from "@/lib/supabase/server";
 import type { MediaRecord, PageSlug } from "@/lib/types";
 import { slugify } from "@/lib/utils";
@@ -198,34 +200,34 @@ export async function listMediaAction(opts: { q?: string; folder?: string; kind?
   return { ...result, folders };
 }
 
-type UploadRequest = { name: string; folder: string; ext: string; widths: number[]; posterExt?: string; posterWidths?: number[] };
+type UploadRequest = { name: string; folder: string; ext: string };
 
-const EXT = /^(webp|jpg|jpeg|png|gif|svg|mp4|webm|pdf)$/;
+const EXT = /^(webp|jpg|jpeg|png|gif|svg|avif|mp4|webm|pdf)$/;
 
-/** Reserves storage paths and returns one signed upload URL per file (the browser uploads directly). */
+/**
+ * Reserves a Cloudinary public id and returns the signed parameters the browser needs to upload
+ * the original file straight to Cloudinary (images AND videos). Then registerMediaAction records it.
+ */
 export async function createUploadAction(req: UploadRequest) {
   const blocked = await guard();
   if (blocked) return blocked;
   try {
     if (!EXT.test(req.ext)) throw new Error("This file type isn't supported.");
-    const folder = req.folder
-      .split("/")
-      .map((p) => slugify(p))
-      .filter(Boolean)
-      .join("/") || "uploads";
+    if (!isCloudinaryUploadConfigured()) {
+      throw new Error(
+        "Cloudinary isn't configured yet — add NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET to .env.local.",
+      );
+    }
+    const folder =
+      req.folder
+        .split("/")
+        .map((p) => slugify(p))
+        .filter(Boolean)
+        .join("/") || "uploads";
     const stem = slugify(req.name.replace(/\.[^.]+$/, "")).slice(0, 48) || "file";
-    const base = `${folder}/${stem}-${crypto.randomUUID().slice(0, 6)}`;
-    const files = req.widths.length ? req.widths.map((w) => `${base}-${w}.${req.ext}`) : [`${base}.${req.ext}`];
-    const posterFiles = req.posterExt && req.posterWidths?.length ? req.posterWidths.map((w) => `${base}-poster-${w}.${req.posterExt}`) : [];
-    const storage = serviceClient().storage.from("media");
-    const targets = await Promise.all(
-      [...files, ...posterFiles].map(async (path) => {
-        const { data, error } = await storage.createSignedUploadUrl(path);
-        if (error) throw error;
-        return { path, token: data.token };
-      }),
-    );
-    return { ok: true as const, base, folder, targets };
+    const publicId = `${folder}/${stem}-${crypto.randomUUID().slice(0, 6)}`;
+    const signed = signedUploadParams(publicId);
+    return { ok: true as const, folder, ...signed };
   } catch (e) {
     return fail(e);
   }
@@ -285,15 +287,29 @@ export async function deleteMediaAction(path: string): Promise<ActionResult> {
     if (!row) return { ok: false, error: "File not found." };
     const m = row as MediaRecord;
     const files = m.widths?.length ? m.widths.map((w) => `${m.path}-${w}.${m.ext}`) : [`${m.path}.${m.ext}`];
-    if (m.poster) {
-      const { data: poster } = await client.from("media").select("*").eq("path", m.poster).maybeSingle();
-      if (poster) {
-        const p = poster as MediaRecord;
-        files.push(...(p.widths?.length ? p.widths.map((w) => `${p.path}-${w}.${p.ext}`) : [`${p.path}.${p.ext}`]));
-        await client.from("media").delete().eq("path", p.path);
+
+    if (isCloudinaryConfigured) {
+      await destroyCloudinaryAsset(m.path, m.kind === "video" ? "video" : "image");
+      if (m.poster) {
+        const { data: poster } = await client.from("media").select("*").eq("path", m.poster).maybeSingle();
+        if (poster) {
+          const p = poster as MediaRecord;
+          await destroyCloudinaryAsset(p.path, "image");
+          await client.from("media").delete().eq("path", p.path);
+        }
       }
+    } else {
+      if (m.poster) {
+        const { data: poster } = await client.from("media").select("*").eq("path", m.poster).maybeSingle();
+        if (poster) {
+          const p = poster as MediaRecord;
+          files.push(...(p.widths?.length ? p.widths.map((w) => `${p.path}-${w}.${p.ext}`) : [`${p.path}.${p.ext}`]));
+          await client.from("media").delete().eq("path", p.path);
+        }
+      }
+      await client.storage.from("media").remove(files);
     }
-    await client.storage.from("media").remove(files);
+
     const { error } = await client.from("media").delete().eq("path", path);
     if (error) throw error;
     updateTag(CONTENT_TAG);

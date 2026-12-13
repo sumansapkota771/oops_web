@@ -6,13 +6,14 @@ import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import "yet-another-react-lightbox/styles.css";
 import { Img } from "@/components/ui/img";
 import { MagnifyingGlassIcon } from "@/components/ui/icons";
+import { imageUrl } from "@/lib/media";
 import type { ImageData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** A poster that opens full-screen (with zoom) so the fine print is readable. */
 export function PosterLightbox({ image, label, className, sizes = "(min-width: 1024px) 34vw, 100vw" }: { image: ImageData; label: string; className?: string; sizes?: string }) {
   const [open, setOpen] = useState(false);
-  const largest = image.widths.length ? `${image.base}-${image.widths[image.widths.length - 1]}.${image.ext}` : `${image.base}.${image.ext}`;
+  const largest = imageUrl(image, 2400) ?? image.url ?? "";
   return (
     <>
       <button

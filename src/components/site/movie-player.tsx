@@ -5,6 +5,7 @@ import { Img } from "@/components/ui/img";
 import { PlayIcon } from "@/components/ui/icons";
 import type { ImageData, VideoData } from "@/lib/types";
 import { imageUrl } from "@/lib/media";
+import { pickVideoSrc } from "@/lib/video-source";
 
 function youtubeId(url: string) {
   const match = /(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/.exec(url);
@@ -26,6 +27,7 @@ export function MoviePlayer({
   aspect?: string;
 }) {
   const [playing, setPlaying] = useState(false);
+  const [src, setSrc] = useState<string>();
   const yt = youtubeUrl ? youtubeId(youtubeUrl) : undefined;
   const cover = poster ?? video?.poster;
 
@@ -45,7 +47,7 @@ export function MoviePlayer({
         ) : (
           <video
             className="absolute inset-0 h-full w-full object-contain"
-            src={video!.src}
+            src={src ?? video!.src}
             poster={imageUrl(cover, 1600)}
             controls
             autoPlay
@@ -55,7 +57,11 @@ export function MoviePlayer({
       ) : (
         <button
           type="button"
-          onClick={() => setPlaying(true)}
+          onClick={() => {
+            // Chosen at click time (nothing is downloaded before): phones / slow networks get the small file.
+            if (video) setSrc(pickVideoSrc(video));
+            setPlaying(true);
+          }}
           className="group absolute inset-0 flex items-center justify-center"
           aria-label={`Play video: ${title}`}
         >

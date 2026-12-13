@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
 
-// Where media and uploads live (Supabase Storage); the page itself never talks to any other third party except the two embeds below.
+// Where media and uploads live: Cloudinary (images + video) and Supabase (database + private files).
 const supabase = (() => {
   try {
     return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").origin;
@@ -10,6 +10,8 @@ const supabase = (() => {
     return "https://*.supabase.co";
   }
 })();
+const cloudinaryDelivery = "https://res.cloudinary.com";
+const cloudinaryApi = "https://api.cloudinary.com";
 
 const csp = [
   "default-src 'self'",
@@ -20,10 +22,10 @@ const csp = [
   // Next.js streams small inline scripts, so 'unsafe-inline' is required; nothing from other origins may run.
   `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${supabase}`,
-  `media-src 'self' blob: ${supabase}`,
+  `img-src 'self' data: blob: ${supabase} ${cloudinaryDelivery}`,
+  `media-src 'self' blob: ${supabase} ${cloudinaryDelivery}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${supabase} https://*.supabase.co${isProd ? "" : " ws: wss:"}`,
+  `connect-src 'self' ${supabase} https://*.supabase.co ${cloudinaryApi} ${cloudinaryDelivery}${isProd ? "" : " ws: wss:"}`,
   "frame-src https://www.google.com https://www.youtube-nocookie.com",
   "worker-src 'self' blob:",
   ...(isProd ? ["upgrade-insecure-requests"] : []),

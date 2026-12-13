@@ -22,6 +22,7 @@ import path from "node:path";
 import * as seed from "../src/content/seed/index.ts";
 import { rawMedia } from "../src/content/seed/media.ts";
 import { admin, pg, publicKey, requireEnv, serviceKey, url } from "./_supabase.mts";
+import { hasCloudinary, uploadToCloudinary } from "./_cloudinary.mts";
 
 requireEnv();
 
@@ -128,45 +129,89 @@ try {
   // -------------------------------------------------------------------------
   if (!SKIP_MEDIA) {
     if (!(await exists(ROOT))) fail("media", "public/media not found — run `pnpm media` first.");
-    const files = rawMedia.flatMap((m) => (m.kind === "image" ? m.widths.map((w) => `${m.path}-${w}.${m.ext}`) : [`${m.path}.${m.ext}`]));
-    console.log(`1/3  Uploading ${files.length} files to the "media" bucket`);
 
-    let uploader = api;
-    if (!uploader) {
-      if (!publicKey) fail("media", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or ANON key) is needed to upload without the service-role key.");
-      await db!.unsafe(`drop policy if exists "${POLICY}" on storage.objects`);
-      await db!.unsafe(`create policy "${POLICY}" on storage.objects for insert to anon with check (bucket_id = 'media')`);
-      uploader = createClient(url, publicKey, { auth: { persistSession: false } });
-      if (FORCE) console.log("     (--force can't overwrite files without the service-role key; existing files are skipped)");
-    }
-    const storage = uploader.storage.from("media");
-
-    let uploaded = 0;
-    let skipped = 0;
-    let missing = 0;
-    const failures: string[] = [];
-    try {
-      await pool(files, 6, async (name) => {
-        const local = path.join(ROOT, name);
-        if (!(await exists(local))) {
-          missing++;
-          return;
+    if (hasCloudinary()) {
+      // Cloudinary: upload ONE original per asset; sizes/formats are generated on delivery.
+      console.log(`1/3  Uploading ${rawMedia.length} assets to Cloudinary`);
+      const sourceFile = async (m: (typeof rawMedia)[number]) => {
+        if (m.kind === "video") {
+          const file = path.join(ROOT, `${m.path}.${m.ext || "mp4"}`);
+          return (await exists(file)) ? file : undefined;
         }
-        const ext = name.split(".").pop() ?? "";
-        const body = await fs.readFile(local);
-        const { error } = await storage.upload(name, body, { contentType: MIME[ext] ?? "application/octet-stream", cacheControl: "31536000", upsert: Boolean(api) && FORCE });
-        if (!error) uploaded++;
-        else if (/already exists|duplicate/i.test(error.message) || (error as { statusCode?: string }).statusCode === "409") skipped++;
-        else failures.push(`${name}: ${error.message}`);
-        const done = uploaded + skipped + missing + failures.length;
-        if (done % 50 === 0 || done === files.length) process.stdout.write(`\r     ${done}/${files.length}`);
+        if (m.kind === "svg" || !m.widths?.length) {
+          const file = path.join(ROOT, `${m.path}.${m.ext}`);
+          return (await exists(file)) ? file : undefined;
+        }
+        const largest = [...m.widths].sort((a, b) => b - a)[0];
+        for (const name of [`${m.path}-${largest}.${m.ext}`, `${m.path}.${m.ext}`]) {
+          const file = path.join(ROOT, name);
+          if (await exists(file)) return file;
+        }
+        return undefined;
+      };
+      let done = 0;
+      let uploaded = 0;
+      let missing = 0;
+      const failures: string[] = [];
+      await pool(rawMedia, 4, async (m) => {
+        try {
+          const file = await sourceFile(m);
+          if (!file) {
+            missing++;
+            return;
+          }
+          await uploadToCloudinary(file, m.path, { force: FORCE });
+          uploaded++;
+        } catch (e) {
+          failures.push(`${m.path}: ${(e as Error).message}`);
+        } finally {
+          done++;
+          if (done % 25 === 0 || done === rawMedia.length) process.stdout.write(`\r     ${done}/${rawMedia.length}`);
+        }
       });
-    } finally {
-      if (db) await db.unsafe(`drop policy if exists "${POLICY}" on storage.objects`);
+      console.log(`\n     ✓ ${uploaded} uploaded to Cloudinary${missing ? `, ${missing} missing locally` : ""}`);
+      if (failures.length) fail("upload", `${failures.length} files failed, e.g.\n       ${failures.slice(0, 5).join("\n       ")}`);
+    } else {
+      const files = rawMedia.flatMap((m) => (m.kind === "image" ? m.widths.map((w) => `${m.path}-${w}.${m.ext}`) : [`${m.path}.${m.ext}`]));
+      console.log(`1/3  Uploading ${files.length} files to the "media" bucket (Supabase — set Cloudinary to use it instead)`);
+
+      let uploader = api;
+      if (!uploader) {
+        if (!publicKey) fail("media", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or ANON key) is needed to upload without the service-role key.");
+        await db!.unsafe(`drop policy if exists "${POLICY}" on storage.objects`);
+        await db!.unsafe(`create policy "${POLICY}" on storage.objects for insert to anon with check (bucket_id = 'media')`);
+        uploader = createClient(url, publicKey, { auth: { persistSession: false } });
+        if (FORCE) console.log("     (--force can't overwrite files without the service-role key; existing files are skipped)");
+      }
+      const storage = uploader.storage.from("media");
+
+      let uploaded = 0;
+      let skipped = 0;
+      let missing = 0;
+      const failures: string[] = [];
+      try {
+        await pool(files, 6, async (name) => {
+          const local = path.join(ROOT, name);
+          if (!(await exists(local))) {
+            missing++;
+            return;
+          }
+          const ext = name.split(".").pop() ?? "";
+          const body = await fs.readFile(local);
+          const { error } = await storage.upload(name, body, { contentType: MIME[ext] ?? "application/octet-stream", cacheControl: "31536000", upsert: Boolean(api) && FORCE });
+          if (!error) uploaded++;
+          else if (/already exists|duplicate/i.test(error.message) || (error as { statusCode?: string }).statusCode === "409") skipped++;
+          else failures.push(`${name}: ${error.message}`);
+          const done = uploaded + skipped + missing + failures.length;
+          if (done % 50 === 0 || done === files.length) process.stdout.write(`\r     ${done}/${files.length}`);
+        });
+      } finally {
+        if (db) await db.unsafe(`drop policy if exists "${POLICY}" on storage.objects`);
+      }
+      console.log(`\n     ✓ ${uploaded} uploaded, ${skipped} already there${missing ? `, ${missing} missing locally` : ""}`);
+      if (db) console.log("     ✓ temporary upload policy removed");
+      if (failures.length) fail("upload", `${failures.length} files failed, e.g.\n       ${failures.slice(0, 5).join("\n       ")}`);
     }
-    console.log(`\n     ✓ ${uploaded} uploaded, ${skipped} already there${missing ? `, ${missing} missing locally` : ""}`);
-    if (db) console.log("     ✓ temporary upload policy removed");
-    if (failures.length) fail("upload", `${failures.length} files failed, e.g.\n       ${failures.slice(0, 5).join("\n       ")}`);
   } else {
     console.log("1/3  Skipping media upload (--no-media)");
   }

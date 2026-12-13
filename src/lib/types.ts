@@ -221,6 +221,7 @@ export type Enquiry = {
 
 /** Everything an <Img> needs, resolved on the server. */
 export type ImageData = {
+  /** Unique identifier (Cloudinary public id, storage path or absolute URL) — also used as a React key. */
   base: string;
   ext: string;
   widths: number[];
@@ -228,6 +229,19 @@ export type ImageData = {
   height: number;
   blur?: string;
   alt: string;
+  /** Full delivery URL (Cloudinary / absolute). When set, <Img> uses it directly. */
+  url?: string;
+  /** Ready-made responsive srcset (Cloudinary). */
+  srcSet?: string;
+  /** Cloudinary public id, used to build width-specific URLs for OG tags / the lightbox. */
+  publicId?: string;
 };
 
-export type VideoData = { src: string; poster?: ImageData; width: number; height: number };
+export type VideoData = {
+  src: string;
+  /** Lighter rendition for phones (Cloudinary only). */
+  srcSmall?: string;
+  poster?: ImageData;
+  width: number;
+  height: number;
+};

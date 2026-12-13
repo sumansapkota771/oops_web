@@ -16,16 +16,16 @@ type Props = {
 /** Responsive <img> with srcset over pre-generated renditions and a blurred placeholder. */
 export function Img({ image, sizes = "100vw", className, style, priority = false, placeholder = true, alt }: Props) {
   if (!image) return null;
-  const { base, ext, widths, width, height, blur } = image;
+  const { base, ext, widths, width, height, blur, url, srcSet } = image;
   const fileFor = (w: number) => `${base}-${w}.${ext}`;
   const fallbackWidth = widths.find((w) => w >= 960) ?? widths[widths.length - 1];
-  const src = widths.length ? fileFor(fallbackWidth) : ext ? `${base}.${ext}` : base;
-  const srcSet = widths.length > 1 ? widths.map((w) => `${fileFor(w)} ${w}w`).join(", ") : undefined;
+  const src = url ?? (widths.length ? fileFor(fallbackWidth) : ext ? `${base}.${ext}` : base);
+  const resolvedSrcSet = srcSet ?? (widths.length > 1 ? widths.map((w) => `${fileFor(w)} ${w}w`).join(", ") : undefined);
   return (
     <img
       src={src}
-      srcSet={srcSet}
-      sizes={srcSet ? sizes : undefined}
+      srcSet={resolvedSrcSet}
+      sizes={resolvedSrcSet ? sizes : undefined}
       width={width}
       height={height}
       alt={alt ?? image.alt}

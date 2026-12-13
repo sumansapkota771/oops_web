@@ -1,6 +1,7 @@
 import "server-only";
 import * as seed from "@/content/seed";
-import { mediaBaseUrl } from "@/lib/env";
+import { isCloudinaryConfigured, mediaBaseUrl } from "@/lib/env";
+import { cloudinaryImageUrl, cloudinaryVideoPoster, cloudinaryVideoUrl } from "@/lib/cloudinary";
 import { hasServiceRole, serviceClient } from "@/lib/supabase/server";
 import type { Enquiry, MediaRecord, Page, PageSlug, SiteSettings } from "@/lib/types";
 import { withDefaults } from "@/lib/utils";
@@ -65,6 +66,15 @@ export async function getPageDoc(slug: PageSlug): Promise<Page> {
 export type MediaItem = MediaRecord & { thumb: string; url: string };
 
 export function toMediaItem(m: MediaRecord): MediaItem {
+  if (isCloudinaryConfigured) {
+    if (m.kind === "video") {
+      const thumb = m.poster ? cloudinaryImageUrl(m.poster, 480) : cloudinaryVideoPoster(m.path, 480);
+      return { ...m, thumb, url: cloudinaryVideoUrl(m.path, m.ext || "mp4") };
+    }
+    const ext = m.kind === "svg" ? "svg" : undefined;
+    return { ...m, thumb: cloudinaryImageUrl(m.path, 400, ext), url: cloudinaryImageUrl(m.path, 1600, ext) };
+  }
+
   const base = `${mediaBaseUrl}/${m.path}`;
   if (m.kind === "video") {
     const poster = m.poster ? `${mediaBaseUrl}/${m.poster}-480.webp` : "";
