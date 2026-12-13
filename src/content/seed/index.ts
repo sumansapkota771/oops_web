@@ -119,6 +119,7 @@ const content: PageContentMap = {
       secondaryCta: { label: "See offers", href: "/prices-offers" },
       video: "home/hero-loop",
       poster: "home/hero-loop-poster",
+      youtubeUrl: "",
       chips: ["Open daily · 11 AM – 8 PM", "No entry fee", "Parking available"],
     },
     stats: { eyebrow: "By the numbers", title: "The fun keeps *growing*" },

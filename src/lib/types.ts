@@ -40,7 +40,7 @@ export type SiteSettings = {
 };
 
 export type HomeContent = {
-  hero: SectionCopy & { primaryCta: Link; secondaryCta: Link; video: MediaPath; poster: MediaPath; chips: string[] };
+  hero: SectionCopy & { primaryCta: Link; secondaryCta: Link; video: MediaPath; poster: MediaPath; youtubeUrl?: string; chips: string[] };
   stats: SectionCopy;
   attractions: SectionCopy & { cta: Link };
   offers: SectionCopy & { cta: Link };

@@ -6,11 +6,7 @@ import { PlayIcon } from "@/components/ui/icons";
 import type { ImageData, VideoData } from "@/lib/types";
 import { imageUrl } from "@/lib/media";
 import { pickVideoSrc } from "@/lib/video-source";
-
-function youtubeId(url: string) {
-  const match = /(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/.exec(url);
-  return match?.[1];
-}
+import { youtubeId } from "@/lib/youtube";
 
 /** Poster with a big play button; loads the video (or YouTube embed) only when asked. */
 export function MoviePlayer({

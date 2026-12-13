@@ -93,8 +93,12 @@ export const PAGE_FIELDS: Record<PageSlug, Field[]> = {
     copy("hero", "Hero", [
       link("primaryCta", "Main button"),
       link("secondaryCta", "Second button"),
-      video("video", "Background video"),
-      image("poster", "Video poster image"),
+      url("youtubeUrl", "YouTube link for the background video (optional)", {
+        placeholder: "https://www.youtube.com/watch?v=…",
+        help: "Paste any YouTube link (watch, youtu.be, shorts). It plays muted and looping instead of the uploaded video below, and costs no Cloudinary bandwidth. Leave empty to use the uploaded video. Links that are not YouTube are ignored.",
+      }),
+      video("video", "Background video (used when there is no YouTube link)"),
+      image("poster", "Video poster image", { help: "Shown while the video loads and for visitors on slow connections or Data Saver." }),
       list("chips", "Small badges"),
     ]),
     copy("stats", "Numbers section", [], false),

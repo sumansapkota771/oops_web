@@ -1,3 +1,4 @@
+import { youtubeId } from "@/lib/youtube";
 import type { Doc, Field, Value } from "./fields";
 
 const MAX_TEXT = 20000;
@@ -21,8 +22,11 @@ function normalizeValue(field: Field, value: Value): Value {
       const trimmed = s.trim().slice(0, MAX_TEXT);
       return LINK_NAMES.has(field.name) ? safeHref(trimmed) : trimmed;
     }
-    case "url":
-      return safeHref(typeof value === "string" ? value : "");
+    case "url": {
+      const href = safeHref(typeof value === "string" ? value : "");
+      // A YouTube field must hold a real YouTube video link; anything else is dropped rather than embedded.
+      return field.name === "youtubeUrl" && !youtubeId(href) ? "" : href;
+    }
     case "number": {
       const n = typeof value === "number" ? value : Number(value);
       if (!Number.isFinite(n)) return 0;

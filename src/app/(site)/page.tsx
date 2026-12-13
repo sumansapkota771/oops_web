@@ -1,6 +1,7 @@
 import { AttractionCard, OfferCard, ReviewCard } from "@/components/site/cards";
 import { CountUp } from "@/components/site/count-up";
 import { HeroVideo } from "@/components/site/hero-video";
+import { HeroYouTube } from "@/components/site/hero-youtube";
 import { Highlight } from "@/components/site/highlight";
 import { LogoTile } from "@/components/site/logo-tile";
 import { MapEmbed } from "@/components/site/map-embed";
@@ -16,6 +17,7 @@ import { Reveal } from "@/components/ui/reveal";
 import { Container, Eyebrow, Section, SectionHeading } from "@/components/ui/section";
 import { getAttractions, getCategories, getGallery, getMediaMap, getOffers, getPage, getPowerplayTiers, getReviews, getSettings } from "@/lib/data";
 import { toImage, toImages, toVideo } from "@/lib/media";
+import { youtubeId } from "@/lib/youtube";
 import { pageMetadata } from "@/lib/seo";
 import { cn, telHref } from "@/lib/utils";
 
@@ -39,6 +41,8 @@ export default async function HomePage() {
   const categoryBySlug = new Map(categories.map((cat) => [cat.slug, cat]));
   const featured = (attractions.filter((a) => a.is_featured).length ? attractions.filter((a) => a.is_featured) : attractions).slice(0, 8);
   const heroPoster = toImage(media, c.hero.poster);
+  // A YouTube link, when set, replaces the uploaded background video (and its Cloudinary bandwidth).
+  const heroYoutubeId = youtubeId(c.hero.youtubeUrl);
   const photos = toImages(media, c.photos.images).slice(0, 24);
   const half = Math.ceil(photos.length / 2);
   const hallOfFame = gallery.find((a) => a.layout === "people");
@@ -56,7 +60,11 @@ export default async function HomePage() {
       <section className="relative isolate flex min-h-[100dvh] items-end overflow-hidden pb-20 pt-40 sm:pb-24">
         <Parallax className="absolute inset-x-0 -top-[10%] -z-10 h-[120%]" distance={8}>
           <Img image={heroPoster} priority sizes="100vw" className="absolute inset-0 h-full w-full object-cover" />
-          <HeroVideo video={toVideo(media, c.hero.video)} poster={heroPoster} />
+          {heroYoutubeId ? (
+            <HeroYouTube videoId={heroYoutubeId} />
+          ) : (
+            <HeroVideo video={toVideo(media, c.hero.video)} poster={heroPoster} />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-space-950 via-space-950/70 to-space-950/35" aria-hidden />
         </Parallax>
         <Container>
